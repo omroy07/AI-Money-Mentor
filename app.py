@@ -1,5 +1,6 @@
 import re
 import io
+import json
 from flask import Flask, request, jsonify, render_template, make_response
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -43,7 +44,7 @@ from models import (
     BankConnection, BankTransaction, FraudAlert, Notification,
     NotificationPreference, InvestmentGoal, GoalAllocation,
     GoalContribution, GoalRecommendation, Couple,
-    CoupleSubscription, User, UserSettings
+    CoupleSubscription, User, UserSettings, DecisionLabSession
 )
 
 from utils.portfolio_optimizer import PortfolioOptimizer
@@ -6454,6 +6455,85 @@ if not app.debug or os.environ.get("WERKZEUG_RUN_MAIN") == "true":
 
 
 # ---------------- RUN ----------------
+
+# ==================== AI FINANCIAL DECISION LAB (Feature #636) ====================
+from utils.decision_lab import DecisionLabService
+
+decision_lab_service = DecisionLabService(groq_client=client)
+
+
+@app.route("/decision-lab")
+@login_required
+def decision_lab():
+    return render_template(
+        "decision_lab.html",
+        active_page="decision_lab",
+        presets=DecisionLabService.PRESETS,
+    )
+
+
+@app.route("/api/decision-lab/analyze", methods=["POST"])
+@login_required
+def api_decision_lab_analyze():
+    try:
+        payload = request.get_json(silent=True) or {}
+        if not payload.get("option_a") or not payload.get("option_b"):
+            return jsonify({"success": False, "error": "Both Option A and Option B inputs are required."}), 400
+
+        analysis = decision_lab_service.run_analysis(payload)
+
+        if payload.get("save_session", False):
+            opt_a_name = analysis["inputs"]["option_a"]["name"]
+            opt_b_name = analysis["inputs"]["option_b"]["name"]
+            title = str(payload.get("title") or f"{opt_a_name} vs {opt_b_name}")[:150]
+            record = DecisionLabSession(
+                user_id=current_user.id,
+                title=title,
+                decision_type=analysis["decision_type"],
+                inputs_json=json.dumps(analysis["inputs"]),
+                results_json=json.dumps({
+                    "comparison": analysis["comparison"],
+                    "recommendation": analysis["recommendation"],
+                }),
+                winner_name=analysis["comparison"]["winner_name"],
+                net_wealth_advantage=analysis["comparison"]["net_wealth_advantage"],
+            )
+            db.session.add(record)
+            db.session.commit()
+            analysis["saved_id"] = record.id
+
+        return jsonify({"success": True, "data": analysis})
+    except (ValueError, TypeError) as exc:
+        return jsonify({"success": False, "error": f"Invalid numeric input: {exc}"}), 400
+    except Exception as exc:
+        logger.error("Decision Lab error: %s", exc, exc_info=True)
+        return jsonify({"success": False, "error": "Failed to analyze financial scenarios."}), 500
+
+
+@app.route("/api/decision-lab/history", methods=["GET"])
+@login_required
+def api_decision_lab_history():
+    sessions = (
+        DecisionLabSession.query
+        .filter_by(user_id=current_user.id)
+        .order_by(DecisionLabSession.created_at.desc())
+        .limit(20)
+        .all()
+    )
+    return jsonify({"success": True, "sessions": [s.to_dict() for s in sessions]})
+
+
+@app.route("/api/decision-lab/history/<int:session_id>", methods=["DELETE"])
+@login_required
+def api_decision_lab_delete(session_id):
+    record = DecisionLabSession.query.filter_by(id=session_id, user_id=current_user.id).first()
+    if not record:
+        return jsonify({"success": False, "error": "Session not found."}), 404
+    db.session.delete(record)
+    db.session.commit()
+    return jsonify({"success": True})
+
+
 if __name__ == "__main__":
     debug_mode = os.getenv("FLASK_DEBUG", "False").lower() in ("true", "1", "yes")
     socketio.run(app, debug=debug_mode, host="0.0.0.0", port=5000, allow_unsafe_werkzeug=True)
