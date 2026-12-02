@@ -5084,8 +5084,9 @@ def run_threshold_checks(user_id, category, year_month=None):
     limit_amount_inr = convert_to_base(limit.limit_amount, limit.currency)
     pct = (total_spent / limit_amount_inr) * 100.0 if limit_amount_inr > 0 else 0.0
 
+    import json
     thresholds = sorted(limit.get_thresholds(), reverse=True)
-    user = User.query.get(user_id)
+    user = db.session.get(User, user_id)
     triggered = []
     for threshold in thresholds:
         if pct >= float(threshold):
