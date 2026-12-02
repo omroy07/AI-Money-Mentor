@@ -328,6 +328,27 @@ class BudgetLimit(db.Model):
     category = db.Column(db.String(120), nullable=False)
     limit_amount = db.Column(db.Float, nullable=False)
     currency = db.Column(db.String(10), default='INR', nullable=False)
+    thresholds_json = db.Column(db.Text, default='[80, 100]', nullable=False)
+
+    def get_thresholds(self):
+        if not self.thresholds_json:
+            return [80, 100]
+        try:
+            parsed = json.loads(self.thresholds_json)
+            cleaned = sorted({int(t) for t in parsed if 1 <= int(t) <= 200})
+            return cleaned if cleaned else [80, 100]
+        except Exception:
+            return [80, 100]
+
+    def set_thresholds(self, thresholds):
+        if thresholds is None:
+            cleaned = [80, 100]
+        else:
+            cleaned = sorted({int(t) for t in thresholds if 1 <= int(t) <= 200})
+            if not cleaned:
+                raise ValueError("At least one valid threshold between 1 and 200 is required.")
+        self.thresholds_json = json.dumps(cleaned)
+        return cleaned
 
     def to_dict(self):
         return {
@@ -335,18 +356,22 @@ class BudgetLimit(db.Model):
             "category": self.category,
             "limit_amount": self.limit_amount,
             "currency": self.currency,
+            "thresholds": self.get_thresholds(),
             "user_id": self.user_id
         }
 
 
 class BudgetAlert(db.Model):
     __tablename__ = "budget_alerts"
+    __table_args__ = (
+        db.UniqueConstraint("user_id", "category", "year_month", "threshold", name="uq_budget_alert_period_threshold"),
+    )
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), index=True, nullable=False)
     user = db.relationship("User", backref=db.backref("budget_alerts", lazy=True, cascade="all, delete-orphan"))
     id = db.Column(db.Integer, primary_key=True)
     category = db.Column(db.String(120), nullable=False)
     year_month = db.Column(db.String(7), nullable=False)  # e.g., "2026-06"
-    threshold = db.Column(db.Integer, nullable=False)    # 80, 90, or 100
+    threshold = db.Column(db.Integer, nullable=False)    # e.g., 80, 90, 100
     currency = db.Column(db.String(10), default='INR', nullable=False)
     triggered_at = db.Column(db.DateTime, default=datetime.utcnow)
 
