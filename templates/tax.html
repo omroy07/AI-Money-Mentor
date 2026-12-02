@@ -366,7 +366,7 @@ content %}
 <script>
   function updateTaxSlider(inputId, val, valSpanId) {
     document.getElementById(inputId).value = val;
-    document.getElementById(valSpanId).textContent = '₹' + fmtNum(val);
+    document.getElementById(valSpanId).textContent = formatINR(val);
     calcTax();
   }
 
@@ -431,45 +431,45 @@ content %}
             <tbody>
               <tr style="border-bottom:1px solid var(--border);">
                 <td style="padding:10px 0;">Gross Income</td>
-                <td style="padding:10px 0;">₹${fmtNum(taxRes.gross_income)}</td>
-                <td style="padding:10px 0; color:var(--gold);">₹${fmtNum(taxRes.gross_income)}</td>
+                <td style="padding:10px 0;">${formatINR(taxRes.gross_income)}</td>
+                <td style="padding:10px 0; color:var(--gold);">${formatINR(taxRes.gross_income)}</td>
               </tr>
               <tr style="border-bottom:1px solid var(--border);">
                 <td style="padding:10px 0;">Std Deduction</td>
-                <td style="padding:10px 0;">-₹${fmtNum(taxRes.old_regime.standard_deduction)}</td>
-                <td style="padding:10px 0; color:var(--gold);">-₹${fmtNum(taxRes.new_regime.standard_deduction)}</td>
+                <td style="padding:10px 0;">${formatINR(-taxRes.old_regime.standard_deduction)}</td>
+                <td style="padding:10px 0; color:var(--gold);">${formatINR(-taxRes.new_regime.standard_deduction)}</td>
               </tr>
               <tr style="border-bottom:1px solid var(--border);">
                 <td style="padding:10px 0;">Taxable Income</td>
-                <td style="padding:10px 0;">₹${fmtNum(taxRes.old_regime.taxable_income)}</td>
-                <td style="padding:10px 0; color:var(--gold);">₹${fmtNum(taxRes.new_regime.taxable_income)}</td>
+                <td style="padding:10px 0;">${formatINR(taxRes.old_regime.taxable_income)}</td>
+                <td style="padding:10px 0; color:var(--gold);">${formatINR(taxRes.new_regime.taxable_income)}</td>
               </tr>
               <tr style="border-bottom:1px solid var(--border);">
                 <td style="padding:10px 0;">Base Tax</td>
-                <td style="padding:10px 0;">₹${fmtNum(taxRes.old_regime.base_tax)}</td>
-                <td style="padding:10px 0; color:var(--gold);">₹${fmtNum(taxRes.new_regime.base_tax)}</td>
+                <td style="padding:10px 0;">${formatINR(taxRes.old_regime.base_tax)}</td>
+                <td style="padding:10px 0; color:var(--gold);">${formatINR(taxRes.new_regime.base_tax)}</td>
               </tr>
               <tr style="border-bottom:1px solid var(--border);">
                 <td style="padding:10px 0;">Cess (4%)</td>
-                <td style="padding:10px 0;">₹${fmtNum(taxRes.old_regime.cess)}</td>
-                <td style="padding:10px 0; color:var(--gold);">₹${fmtNum(taxRes.new_regime.cess)}</td>
+                <td style="padding:10px 0;">${formatINR(taxRes.old_regime.cess)}</td>
+                <td style="padding:10px 0; color:var(--gold);">${formatINR(taxRes.new_regime.cess)}</td>
               </tr>
               <tr style="border-bottom:1px solid var(--border);">
                 <td style="padding:10px 0;">Surcharge </td>
-                <td style="padding:10px 0;">₹${fmtNum(taxRes.old_regime.surcharge)}</td>
-                <td style="padding:10px 0; color:var(--gold);">₹${fmtNum(taxRes.new_regime.surcharge)}</td>
+                <td style="padding:10px 0;">${formatINR(taxRes.old_regime.surcharge)}</td>
+                <td style="padding:10px 0; color:var(--gold);">${formatINR(taxRes.new_regime.surcharge)}</td>
               </tr>
               <tr style="font-weight:700; font-size:15px; border-bottom:2px solid var(--border);">
                 <td style="padding:12px 0;">Total Tax</td>
-                <td style="padding:12px 0;">₹${fmtNum(taxRes.old_regime.total_tax)}</td>
-                <td style="padding:12px 0; color:#2ecc8a;">₹${fmtNum(taxRes.new_regime.total_tax)}</td>
+                <td style="padding:12px 0;">${formatINR(taxRes.old_regime.total_tax)}</td>
+                <td style="padding:12px 0; color:#2ecc8a;">${formatINR(taxRes.new_regime.total_tax)}</td>
               </tr>
             </tbody>
           </table>
 
           <div style="margin-top:16px; padding:12px 14px; background:rgba(46,204,138,0.08); border:1px solid rgba(46,204,138,0.2); border-radius:8px; color:#2ecc8a; font-size:13px; line-height:1.5;">
             <strong>Recommendation:</strong> Select the <strong>${taxRes.recommended}</strong>.<br/>
-            You will save <strong>₹${fmtNum(taxRes.savings)}</strong> annually with this regime.
+            You will save <strong>${formatINR(taxRes.savings)}</strong> annually with this regime.
           </div>
         `;
 
@@ -499,8 +499,8 @@ content %}
           'taxResult',
           `
           <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em">Tax Payable (${taxRes.recommended})</div>
-          <div class="result-big" style="color:#2ecc8a;">₹${fmtNum(taxRes.recommended === 'New Regime' ? taxRes.new_regime.total_tax : taxRes.old_regime.total_tax)}</div>
-          <div style="font-size:12px;color:var(--muted);margin-top:4px">Annual Savings: ₹${fmtNum(taxRes.savings)}</div>
+          <div class="result-big" style="color:#2ecc8a;">${formatINR(taxRes.recommended === 'New Regime' ? taxRes.new_regime.total_tax : taxRes.old_regime.total_tax)}</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:4px">Annual Savings: ${formatINR(taxRes.savings)}</div>
         `,
         );
 
@@ -511,22 +511,22 @@ content %}
           // Sync sliders with inputs
           document.getElementById('slider80c').value = deduction_80c;
           document.getElementById('slider80cVal').textContent =
-            '₹' + fmtNum(deduction_80c);
+            formatINR(deduction_80c);
           document.getElementById('slider80d').value = deduction_80d;
           document.getElementById('slider80dVal').textContent =
-            '₹' + fmtNum(deduction_80d);
+            formatINR(deduction_80d);
           document.getElementById('sliderHra').value = deduction_hra;
           document.getElementById('sliderHraVal').textContent =
-            '₹' + fmtNum(deduction_hra);
+            formatINR(deduction_hra);
 
           // Render lever contributions
           const lever = taxRes.explainability.lever_contributions || {};
           document.getElementById('lever80cVal').textContent =
-            '₹' + fmtNum(lever['80c'] || 0);
+            formatINR(lever['80c'] || 0);
           document.getElementById('lever80dVal').textContent =
-            '₹' + fmtNum(lever['80d'] || 0);
+            formatINR(lever['80d'] || 0);
           document.getElementById('leverHraVal').textContent =
-            '₹' + fmtNum(lever['hra'] || 0);
+            formatINR(lever['hra'] || 0);
 
           // Render drivers
           const drDiv = document.getElementById('taxDriversList');
@@ -590,11 +590,11 @@ content %}
     card.style.display = 'block';
 
     document.getElementById('optCurrentTax').textContent =
-      `₹${fmtNum(data.current_tax)}`;
+      `${formatINR(data.current_tax)}`;
     document.getElementById('optOptimizedTax').textContent =
-      `₹${fmtNum(data.optimized_tax)}`;
+      `${formatINR(data.optimized_tax)}`;
     document.getElementById('optSavings').textContent =
-      `₹${fmtNum(data.potential_savings)}`;
+      `${formatINR(data.potential_savings)}`;
 
     const suggestionsDiv = document.getElementById('optSuggestions');
     suggestionsDiv.innerHTML = '';
