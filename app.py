@@ -59,6 +59,9 @@ from flask_wtf.csrf import CSRFProtect
 
 # ---------------- INIT APP ----------------
 app = Flask(__name__)
+
+from utils.formatting import format_inr
+app.jinja_env.filters['format_inr'] = format_inr
 csrf = CSRFProtect(app)
 
 # ---------------- INIT SOCKETIO ----------------

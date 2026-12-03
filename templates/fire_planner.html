@@ -38,6 +38,7 @@
         .recommendation-card .impact-low { border-left: 4px solid #2ecc8a; }
         .chart-container { height: 350px; position: relative; }
     </style>
+    <script src="{{ url_for('static', filename='scripts/formatting.js') }}"></script>
 </head>
 <body>
     <div class="container">
@@ -219,9 +220,9 @@
             // Stats
             document.getElementById('successProb').textContent = data.monte_carlo.success.probability + '%';
             document.getElementById('simCount').textContent = `Based on ${data.monte_carlo.success.total} simulations`;
-            document.getElementById('medianCorpus').textContent = '₹' + (data.monte_carlo.corpus.median || 0).toLocaleString();
-            document.getElementById('targetCorpus').textContent = '₹' + (data.input_summary.target_corpus || 0).toLocaleString();
-            document.getElementById('shortfall').textContent = '₹' + (data.input_summary.shortfall || 0).toLocaleString();
+            document.getElementById('medianCorpus').textContent = formatINR(data.monte_carlo.corpus.median);
+            document.getElementById('targetCorpus').textContent = formatINR(data.input_summary.target_corpus);
+            document.getElementById('shortfall').textContent = formatINR(data.input_summary.shortfall);
             
             const shortfallStatus = document.getElementById('shortfallStatus');
             if (data.input_summary.shortfall <= 0) {
@@ -284,7 +285,7 @@
                     <div class="col-md-3">
                         <div class="stat-card" style="${isRecommended ? 'border-color: #d4a843;' : ''}">
                             <div class="label">${strategy.name}</div>
-                            <div class="value" style="font-size:20px;">₹${strategy.withdrawal_amount.toLocaleString()}</div>
+                            <div class="value" style="font-size:20px;">${formatINR(strategy.withdrawal_amount)}</div>
                             <div class="sub-value">Success: ${strategy.success_probability}%</div>
                             ${isRecommended ? '<div class="sub-value text-gold">⭐ Recommended</div>' : ''}
                             <small class="text-muted">${strategy.description}</small>
@@ -369,7 +370,7 @@
                         tooltip: {
                             callbacks: {
                                 label: function(context) {
-                                    return '₹' + context.raw.toLocaleString();
+                                    return formatINR(context.raw);
                                 }
                             }
                         }
@@ -385,9 +386,7 @@
                             ticks: { 
                                 color: '#5a6a82',
                                 callback: function(value) {
-                                    if (value >= 10000000) return '₹' + (value/10000000).toFixed(1) + 'Cr';
-                                    if (value >= 100000) return '₹' + (value/100000).toFixed(1) + 'L';
-                                    return '₹' + value.toLocaleString();
+                                    return formatINR(value, true);
                                 }
                             },
                             grid: { color: 'rgba(255,255,255,0.05)' }
@@ -426,7 +425,7 @@
             distributionChart = new Chart(ctx, {
                 type: 'bar',
                 data: {
-                    labels: bins.map(b => '₹' + (b/100000).toFixed(1) + 'L'),
+                    labels: bins.map(b => formatINR(b, true)),
                     datasets: [{
                         label: 'Frequency',
                         data: counts,

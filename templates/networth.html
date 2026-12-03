@@ -222,11 +222,11 @@ block content %}
       const data = await apiFetch('/net-worth', {});
 
       document.getElementById('nwAssets').textContent =
-        '₹' + fmtNum(data.total_assets);
+        formatINR(data.total_assets);
       document.getElementById('nwLiabilities').textContent =
-        '₹' + fmtNum(data.total_liabilities);
+        formatINR(data.total_liabilities);
       document.getElementById('nwTotal').textContent =
-        '₹' + fmtNum(data.net_worth);
+        formatINR(data.net_worth);
 
       const assetList = document.getElementById('assetList');
       assetList.innerHTML = '';
@@ -246,7 +246,7 @@ block content %}
           const sym = symbolMap[curr] || curr;
           const displayVal =
             curr === 'INR'
-              ? `₹${fmtNum(item.amount)}`
+              ? formatINR(item.amount)
               : `${sym}${fmtNum(item.amount)} (${curr})`;
           assetList.innerHTML += `
             <tr style="border-bottom: 1px solid var(--border);">
@@ -277,7 +277,7 @@ block content %}
           const sym = symbolMap[curr] || curr;
           const displayVal =
             curr === 'INR'
-              ? `₹${fmtNum(item.amount)}`
+              ? formatINR(item.amount)
               : `${sym}${fmtNum(item.amount)} (${curr})`;
           liabList.innerHTML += `
             <tr style="border-bottom: 1px solid var(--border);">
