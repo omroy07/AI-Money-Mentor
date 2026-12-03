@@ -1726,3 +1726,34 @@ class UserSettings(db.Model):
     email = db.Column(db.String(120), unique=True, nullable=False)
     weekly_email_enabled = db.Column(db.Boolean, default=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+class DecisionLabSession(db.Model):
+    """Stores saved AI Financial Decision Lab simulations per user."""
+    __tablename__ = 'decision_lab_sessions'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    title = db.Column(db.String(150), nullable=False)
+    decision_type = db.Column(db.String(50), nullable=False, default='custom')
+    inputs_json = db.Column(db.Text, nullable=False)
+    results_json = db.Column(db.Text, nullable=False)
+    winner_name = db.Column(db.String(100), nullable=True)
+    net_wealth_advantage = db.Column(db.Float, default=0.0)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    user = db.relationship(
+        'User',
+        backref=db.backref('decision_lab_sessions', lazy=True, cascade='all, delete-orphan')
+    )
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'title': self.title,
+            'decision_type': self.decision_type,
+            'inputs': json.loads(self.inputs_json) if self.inputs_json else {},
+            'results': json.loads(self.results_json) if self.results_json else {},
+            'winner_name': self.winner_name,
+            'net_wealth_advantage': self.net_wealth_advantage,
+            'created_at': self.created_at.strftime('%Y-%m-%d %H:%M') if self.created_at else '',
+        }

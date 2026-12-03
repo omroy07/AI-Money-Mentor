@@ -1,0 +1,576 @@
+{% extends "base.html" %}
+
+{% block title %}AI Financial Decision Lab{% endblock %}
+
+{% block head %}
+<meta name="csrf-token" content="{{ csrf_token() }}">
+<style>
+  .dl-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  .dl-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .dl-preset-btn {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    transition: all 0.2s ease;
+  }
+  .dl-preset-btn:hover,
+  .dl-preset-btn.active {
+    border-color: var(--gold2);
+    background: rgba(212, 175, 55, 0.14);
+    color: var(--gold2);
+  }
+  .dl-grid-global {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 16px;
+    align-items: end;
+  }
+  .dl-grid-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 20px;
+    margin: 20px 0;
+  }
+  .dl-grid-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  .dl-field-full {
+    grid-column: 1 / -1;
+  }
+  .dl-label {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 6px;
+    font-weight: 500;
+  }
+  .dl-input {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text);
+    font-size: 14px;
+    box-sizing: border-box;
+  }
+  .dl-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  .dl-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  .dl-kpi-card {
+    padding: 18px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.03);
+  }
+  .dl-kpi-winner {
+    border-color: var(--gold2);
+    background: rgba(212, 175, 55, 0.1);
+  }
+  .dl-results-grid {
+    display: grid;
+    grid-template-columns: 1.3fr 1fr;
+    gap: 20px;
+    margin-bottom: 24px;
+  }
+  @media (max-width: 960px) {
+    .dl-results-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+  .dl-badge {
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(212, 175, 55, 0.15);
+    color: var(--gold2);
+    font-weight: 600;
+  }
+  .dl-list {
+    margin: 6px 0 14px 18px;
+    padding: 0;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .dl-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .dl-table th,
+  .dl-table td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+  }
+  .dl-hidden {
+    display: none;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="dl-header">
+  <div>
+    <h1 style="margin: 0 0 6px 0; font-size: 26px;">
+      <i class="fa-solid fa-scale-balanced" style="color: var(--gold2); margin-right: 8px;"></i>
+      AI Financial Decision Lab
+    </h1>
+    <p style="margin: 0; color: var(--muted); font-size: 14px;">
+      Compare major financial trade-offs side-by-side with opportunity cost modeling and AI guidance.
+    </p>
+  </div>
+
+  <div class="dl-presets">
+    <button type="button" class="dl-preset-btn active" data-preset="buy_vs_rent">
+      <i class="fa-solid fa-house"></i> Buy vs. Rent
+    </button>
+    <button type="button" class="dl-preset-btn" data-preset="prepay_vs_invest">
+      <i class="fa-solid fa-chart-line"></i> Prepay Loan vs. SIP
+    </button>
+    <button type="button" class="dl-preset-btn" data-preset="ev_vs_petrol">
+      <i class="fa-solid fa-car-battery"></i> EV vs. Petrol Car
+    </button>
+    <button type="button" class="dl-preset-btn" data-preset="custom">
+      <i class="fa-solid fa-sliders"></i> Custom
+    </button>
+  </div>
+</div>
+
+<!-- Global Simulation Controls -->
+<div class="card" style="margin-bottom: 20px;">
+  <div class="dl-grid-global">
+    <div>
+      <label class="dl-label">Scenario Title</label>
+      <input type="text" id="scenarioTitle" class="dl-input" value="Buy a Home vs. Rent & Invest">
+    </div>
+    <div>
+      <label class="dl-label">Horizon: <strong id="horizonLabel" style="color: var(--gold2);">15</strong> Years</label>
+      <input type="range" id="horizonYears" min="1" max="30" value="15" style="width: 100%;">
+    </div>
+    <div>
+      <label class="dl-label">Benchmark Return (%)</label>
+      <input type="number" id="expectedReturn" class="dl-input" step="0.5" min="0" max="30" value="11.0">
+    </div>
+    <div>
+      <label class="dl-label">Risk Tolerance</label>
+      <select id="riskProfile" class="dl-input">
+        <option value="conservative">Conservative</option>
+        <option value="moderate" selected>Moderate</option>
+        <option value="aggressive">Aggressive</option>
+      </select>
+    </div>
+    <div>
+      <label class="dl-label">Primary Goal (Optional)</label>
+      <input type="text" id="userGoal" class="dl-input" placeholder="e.g., Maximize 15-yr net worth">
+    </div>
+  </div>
+</div>
+
+<!-- Side-by-Side Option Inputs -->
+<div class="dl-grid-options">
+  <!-- Option A -->
+  <div class="card">
+    <h3 style="margin-top: 0; color: #60a5fa;">Option A Parameters</h3>
+    <div class="dl-grid-fields">
+      <div class="dl-field-full">
+        <label class="dl-label">Option A Name</label>
+        <input type="text" id="a_name" class="dl-input" value="Buy Home (Loan)">
+      </div>
+      <div>
+        <label class="dl-label">Upfront Cost / Down Payment (₹)</label>
+        <input type="number" id="a_upfront_cost" class="dl-input" value="1500000">
+      </div>
+      <div>
+        <label class="dl-label">Monthly Recurring Cost (₹)</label>
+        <input type="number" id="a_monthly_cost" class="dl-input" value="4000">
+      </div>
+      <div>
+        <label class="dl-label">Annual Cost Escalation (%)</label>
+        <input type="number" id="a_annual_cost_growth" class="dl-input" step="0.5" value="5.0">
+      </div>
+      <div>
+        <label class="dl-label">Initial Asset Value (₹)</label>
+        <input type="number" id="a_asset_initial_value" class="dl-input" value="7500000">
+      </div>
+      <div>
+        <label class="dl-label">Asset Appreciation / Depr. (%)</label>
+        <input type="number" id="a_asset_appreciation" class="dl-input" step="0.5" value="6.5">
+      </div>
+      <div>
+        <label class="dl-label">Loan Principal (₹)</label>
+        <input type="number" id="a_loan_principal" class="dl-input" value="6000000">
+      </div>
+      <div>
+        <label class="dl-label">Loan Interest Rate (%)</label>
+        <input type="number" id="a_loan_rate" class="dl-input" step="0.1" value="8.5">
+      </div>
+      <div>
+        <label class="dl-label">Loan Tenure (Years)</label>
+        <input type="number" id="a_loan_tenure_years" class="dl-input" value="20">
+      </div>
+    </div>
+  </div>
+
+  <!-- Option B -->
+  <div class="card">
+    <h3 style="margin-top: 0; color: #34d399;">Option B Parameters</h3>
+    <div class="dl-grid-fields">
+      <div class="dl-field-full">
+        <label class="dl-label">Option B Name</label>
+        <input type="text" id="b_name" class="dl-input" value="Rent & Invest Surplus">
+      </div>
+      <div>
+        <label class="dl-label">Upfront Cost / Deposit (₹)</label>
+        <input type="number" id="b_upfront_cost" class="dl-input" value="150000">
+      </div>
+      <div>
+        <label class="dl-label">Monthly Recurring Cost (₹)</label>
+        <input type="number" id="b_monthly_cost" class="dl-input" value="25000">
+      </div>
+      <div>
+        <label class="dl-label">Annual Cost Escalation (%)</label>
+        <input type="number" id="b_annual_cost_growth" class="dl-input" step="0.5" value="7.0">
+      </div>
+      <div>
+        <label class="dl-label">Initial Asset Value (₹)</label>
+        <input type="number" id="b_asset_initial_value" class="dl-input" value="0">
+      </div>
+      <div>
+        <label class="dl-label">Asset Appreciation / Depr. (%)</label>
+        <input type="number" id="b_asset_appreciation" class="dl-input" step="0.5" value="0">
+      </div>
+      <div>
+        <label class="dl-label">Loan Principal (₹)</label>
+        <input type="number" id="b_loan_principal" class="dl-input" value="0">
+      </div>
+      <div>
+        <label class="dl-label">Loan Interest Rate (%)</label>
+        <input type="number" id="b_loan_rate" class="dl-input" step="0.1" value="0">
+      </div>
+      <div>
+        <label class="dl-label">Loan Tenure (Years)</label>
+        <input type="number" id="b_loan_tenure_years" class="dl-input" value="0">
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Action Bar -->
+<div class="dl-actions">
+  <button type="button" id="runAnalysisBtn" class="btn btn-gold">
+    <i class="fa-solid fa-flask"></i> Run Decision Simulation
+  </button>
+  <label style="display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer;">
+    <input type="checkbox" id="saveSessionCheck" checked>
+    Save simulation to history
+  </label>
+  <span id="analysisStatus" style="font-size: 13px; color: var(--muted);"></span>
+</div>
+
+<!-- Results Section -->
+<div id="resultsContainer" class="dl-hidden">
+  <div class="dl-kpi-grid">
+    <div class="dl-kpi-card dl-kpi-winner">
+      <div style="font-size: 11px; text-transform: uppercase; color: var(--gold2);">Projected Winner</div>
+      <div id="resWinnerName" style="font-size: 20px; font-weight: 700; margin: 6px 0;">-</div>
+      <div style="font-size: 13px;">Net Wealth Advantage: <strong id="resWealthAdvantage">₹0</strong></div>
+    </div>
+    <div class="dl-kpi-card">
+      <div style="font-size: 11px; text-transform: uppercase; color: var(--muted);">Option A Final Net Worth</div>
+      <div id="resNetWorthA" style="font-size: 20px; font-weight: 700; color: #60a5fa; margin: 6px 0;">₹0</div>
+      <div style="font-size: 13px; color: var(--muted);">Total Outflow: <span id="resOutflowA">₹0</span></div>
+    </div>
+    <div class="dl-kpi-card">
+      <div style="font-size: 11px; text-transform: uppercase; color: var(--muted);">Option B Final Net Worth</div>
+      <div id="resNetWorthB" style="font-size: 20px; font-weight: 700; color: #34d399; margin: 6px 0;">₹0</div>
+      <div style="font-size: 13px; color: var(--muted);">Total Outflow: <span id="resOutflowB">₹0</span></div>
+    </div>
+  </div>
+
+  <div class="dl-results-grid">
+    <div class="card">
+      <h3 style="margin-top: 0;">Net Worth Trajectory Over Time</h3>
+      <canvas id="netWorthChart" height="230"></canvas>
+    </div>
+
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+        <h3 style="margin: 0;"><i class="fa-solid fa-robot" style="color: var(--gold2);"></i> AI Strategic Verdict</h3>
+        <span id="aiSourceBadge" class="dl-badge">Quant Engine</span>
+      </div>
+      <div id="aiHeadline" style="font-weight: 700; color: var(--gold2); margin-bottom: 8px;">-</div>
+      <p id="aiVerdict" style="font-size: 13px; line-height: 1.5; margin-top: 0;"></p>
+
+      <div style="font-size: 13px; font-weight: 700; color: #34d399;">Key Advantages</div>
+      <ul id="aiProsList" class="dl-list"></ul>
+
+      <div style="font-size: 13px; font-weight: 700; color: #fbbf24;">Risks to Watch</div>
+      <ul id="aiRisksList" class="dl-list"></ul>
+
+      <div style="font-size: 13px; font-weight: 700; color: #60a5fa;">Action Steps</div>
+      <ul id="aiActionsList" class="dl-list" style="margin-bottom: 0;"></ul>
+    </div>
+  </div>
+</div>
+
+<!-- Saved History -->
+<div class="card">
+  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+    <h3 style="margin: 0;"><i class="fa-solid fa-clock-rotate-left"></i> Saved Decision Simulations</h3>
+    <button type="button" class="btn btn-ghost" onclick="loadHistory()" style="font-size: 12px; padding: 6px 12px;">Refresh</button>
+  </div>
+  <div style="overflow-x: auto;">
+    <table class="dl-table">
+      <thead>
+        <tr>
+          <th>Title</th>
+          <th>Type</th>
+          <th>Winner</th>
+          <th>Net Advantage</th>
+          <th>Date</th>
+          <th style="text-align: right;">Actions</th>
+        </tr>
+      </thead>
+      <tbody id="historyTableBody">
+        <tr><td colspan="6" style="text-align: center; color: var(--muted);">No saved simulations yet.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const PRESETS = {{ presets | tojson | safe }};
+let currentDecisionType = 'buy_vs_rent';
+let netWorthChartInstance = null;
+
+function formatINR(val) {
+  return '₹' + Number(val || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+}
+
+function getCsrfToken() {
+  const meta = document.querySelector('meta[name="csrf-token"]');
+  return meta ? meta.getAttribute('content') : '';
+}
+
+function applyPreset(key) {
+  currentDecisionType = key;
+  document.querySelectorAll('.dl-preset-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.preset === key);
+  });
+  if (!PRESETS[key]) {
+    document.getElementById('scenarioTitle').value = 'Custom Financial Decision';
+    return;
+  }
+  const p = PRESETS[key];
+  document.getElementById('scenarioTitle').value = p.title;
+  document.getElementById('horizonYears').value = p.horizon_years;
+  document.getElementById('horizonLabel').textContent = p.horizon_years;
+  document.getElementById('expectedReturn').value = p.expected_return_pct;
+
+  ['a', 'b'].forEach(side => {
+    const opt = p['option_' + side];
+    Object.keys(opt).forEach(field => {
+      const el = document.getElementById(`${side}_${field}`);
+      if (el) el.value = opt[field];
+    });
+  });
+}
+
+document.querySelectorAll('.dl-preset-btn').forEach(btn => {
+  btn.addEventListener('click', () => applyPreset(btn.dataset.preset));
+});
+
+document.getElementById('horizonYears').addEventListener('input', e => {
+  document.getElementById('horizonLabel').textContent = e.target.value;
+});
+
+function collectOption(prefix) {
+  return {
+    name: document.getElementById(`${prefix}_name`).value,
+    upfront_cost: parseFloat(document.getElementById(`${prefix}_upfront_cost`).value) || 0,
+    monthly_cost: parseFloat(document.getElementById(`${prefix}_monthly_cost`).value) || 0,
+    annual_cost_growth: parseFloat(document.getElementById(`${prefix}_annual_cost_growth`).value) || 0,
+    asset_initial_value: parseFloat(document.getElementById(`${prefix}_asset_initial_value`).value) || 0,
+    asset_appreciation: parseFloat(document.getElementById(`${prefix}_asset_appreciation`).value) || 0,
+    loan_principal: parseFloat(document.getElementById(`${prefix}_loan_principal`).value) || 0,
+    loan_rate: parseFloat(document.getElementById(`${prefix}_loan_rate`).value) || 0,
+    loan_tenure_years: parseInt(document.getElementById(`${prefix}_loan_tenure_years`).value) || 0,
+  };
+}
+
+function renderList(elId, items) {
+  const ul = document.getElementById(elId);
+  ul.innerHTML = (items || []).map(item => `<li>${esc(item)}</li>`).join('');
+}
+
+function renderAnalysis(data) {
+  const comp = data.comparison;
+  const rec = data.recommendation;
+
+  document.getElementById('resultsContainer').classList.remove('dl-hidden');
+  document.getElementById('resWinnerName').textContent = comp.winner_name;
+  document.getElementById('resWealthAdvantage').textContent = formatINR(comp.net_wealth_advantage);
+  document.getElementById('resNetWorthA').textContent = formatINR(comp.option_a_summary.final_net_worth);
+  document.getElementById('resOutflowA').textContent = formatINR(comp.option_a_summary.total_outflow);
+  document.getElementById('resNetWorthB').textContent = formatINR(comp.option_b_summary.final_net_worth);
+  document.getElementById('resOutflowB').textContent = formatINR(comp.option_b_summary.total_outflow);
+
+  document.getElementById('aiSourceBadge').textContent = rec.source === 'groq_ai' ? 'Groq AI' : 'Quant Engine';
+  document.getElementById('aiHeadline').textContent = rec.headline;
+  document.getElementById('aiVerdict').textContent = rec.verdict;
+  renderList('aiProsList', rec.pros);
+  renderList('aiRisksList', rec.risks);
+  renderList('aiActionsList', rec.action_steps);
+
+  const labels = comp.projections.map(p => 'Year ' + p.year);
+  const dataA = comp.projections.map(p => p.option_a_net_worth);
+  const dataB = comp.projections.map(p => p.option_b_net_worth);
+
+  const ctx = document.getElementById('netWorthChart').getContext('2d');
+  if (netWorthChartInstance) netWorthChartInstance.destroy();
+  netWorthChartInstance = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: labels,
+      datasets: [
+        {
+          label: comp.option_a_summary.name,
+          data: dataA,
+          borderColor: '#60a5fa',
+          backgroundColor: 'rgba(96, 165, 250, 0.12)',
+          fill: true,
+          tension: 0.3
+        },
+        {
+          label: comp.option_b_summary.name,
+          data: dataB,
+          borderColor: '#34d399',
+          backgroundColor: 'rgba(52, 211, 153, 0.12)',
+          fill: true,
+          tension: 0.3
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { position: 'top' } },
+      scales: {
+        y: {
+          ticks: {
+            callback: val => '₹' + (val / 100000).toFixed(1) + 'L'
+          }
+        }
+      }
+    }
+  });
+}
+
+document.getElementById('runAnalysisBtn').addEventListener('click', async () => {
+  const statusEl = document.getElementById('analysisStatus');
+  statusEl.textContent = 'Running simulation...';
+
+  const payload = {
+    title: document.getElementById('scenarioTitle').value,
+    decision_type: currentDecisionType,
+    horizon_years: parseInt(document.getElementById('horizonYears').value) || 10,
+    expected_return_pct: parseFloat(document.getElementById('expectedReturn').value) || 10,
+    risk_profile: document.getElementById('riskProfile').value,
+    user_goal: document.getElementById('userGoal').value,
+    save_session: document.getElementById('saveSessionCheck').checked,
+    option_a: collectOption('a'),
+    option_b: collectOption('b'),
+  };
+
+  try {
+    const res = await fetch('/api/decision-lab/analyze', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCsrfToken()
+      },
+      body: JSON.stringify(payload)
+    });
+    const json = await res.json();
+    if (!json.success) {
+      statusEl.textContent = json.error || 'Error running analysis.';
+      return;
+    }
+    statusEl.textContent = 'Simulation updated.';
+    renderAnalysis(json.data);
+    if (payload.save_session) loadHistory();
+  } catch (err) {
+    statusEl.textContent = 'Network error running simulation.';
+  }
+});
+
+async function loadHistory() {
+  try {
+    const res = await fetch('/api/decision-lab/history');
+    const json = await res.json();
+    const tbody = document.getElementById('historyTableBody');
+    if (!json.success || !json.sessions.length) {
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--muted);">No saved simulations yet.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = json.sessions.map(s => `
+      <tr>
+        <td style="font-weight: 600;">${esc(s.title)}</td>
+        <td><span class="dl-badge">${esc(s.decision_type)}</span></td>
+        <td style="color: var(--gold2); font-weight: 600;">${esc(s.winner_name || '-')}</td>
+        <td>${formatINR(s.net_wealth_advantage)}</td>
+        <td style="color: var(--muted);">${esc(s.created_at)}</td>
+        <td style="text-align: right;">
+          <button type="button" class="btn btn-ghost" style="padding: 4px 10px; font-size: 12px;" onclick="deleteHistory(${Number(s.id)})">
+            <i class="fa-solid fa-trash"></i>
+          </button>
+        </td>
+      </tr>
+    `).join('');
+  } catch (e) {}
+}
+
+async function deleteHistory(id) {
+  await fetch(`/api/decision-lab/history/${id}`, {
+    method: 'DELETE',
+    headers: { 'X-CSRFToken': getCsrfToken() }
+  });
+  loadHistory();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadHistory();
+  document.getElementById('runAnalysisBtn').click();
+});
+</script>
+{% endblock %}
