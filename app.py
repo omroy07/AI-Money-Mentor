@@ -4998,7 +4998,79 @@ def get_net_worth():
 
 
 # ---------------- BUDGET THRESHOLD CHECKS ----------------
+def _ensure_budget_threshold_schema():
+    try:
+        from sqlalchemy import inspect, text
+        inspector = inspect(db.engine)
+        if "budget_limits" in inspector.get_table_names():
+            cols = {c["name"] for c in inspector.get_columns("budget_limits")}
+            if "thresholds_json" not in cols:
+                with db.engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE budget_limits ADD COLUMN thresholds_json TEXT NOT NULL DEFAULT '[80, 100]'"))
+    except Exception as exc:
+        logger.debug(f"Budget threshold schema check skipped: {exc}")
+
+
+def is_budget_email_enabled(user_id):
+    pref = NotificationPreference.query.filter_by(user_id=user_id, type="budget_overspend").first()
+    if pref is None:
+        pref = NotificationPreference.query.filter_by(user_id=user_id, type="overspend").first()
+    if pref is None:
+        return True
+    return bool(pref.enabled and pref.email_notification)
+
+
+def set_budget_email_enabled(user_id, enabled):
+    pref = NotificationPreference.query.filter_by(user_id=user_id, type="budget_overspend").first()
+    if pref is None:
+        pref = NotificationPreference(
+            user_id=user_id,
+            type="budget_overspend",
+            enabled=True,
+            email_notification=bool(enabled),
+            in_app_notification=True,
+        )
+        db.session.add(pref)
+    else:
+        pref.email_notification = bool(enabled)
+        if enabled:
+            pref.enabled = True
+    db.session.commit()
+    return pref
+
+
+def send_budget_alert_email(user, category, threshold, total_spent_inr, limit_amount_inr, year_month):
+    if not user or not getattr(user, "email", None) or not is_budget_email_enabled(user.id):
+        return False
+    try:
+        pct_actual = (total_spent_inr / limit_amount_inr * 100.0) if limit_amount_inr > 0 else float(threshold)
+        subject = f"Budget Alert ({threshold}%): {category} spending update for {year_month}"
+        body = (
+            f"Hi {getattr(user, 'username', 'there')},\n\n"
+            f"Your spending in '{category}' for {year_month} has reached {pct_actual:.1f}% "
+            f"(crossing your {threshold}% alert threshold).\n"
+            f"Spent: INR {total_spent_inr:,.2f} / Limit: INR {limit_amount_inr:,.2f}\n\n"
+            f"Manage email alert preferences anytime in Smart Budget Planner (/budget)."
+        )
+        html = (
+            f"<div style='font-family:sans-serif;max-width:560px;margin:auto;padding:20px;border:1px solid #e5e7eb;border-radius:10px;'>"
+            f"<h2 style='margin-top:0;color:#d97706;'>Budget Threshold Alert ({threshold}%)</h2>"
+            f"<p>Hi <strong>{getattr(user, 'username', 'there')}</strong>,</p>"
+            f"<p>Your spending in <strong>{category}</strong> for <strong>{year_month}</strong> has reached "
+            f"<strong>{pct_actual:.1f}%</strong> (crossing your <strong>{threshold}%</strong> threshold).</p>"
+            f"<p><strong>Spent:</strong> ₹{total_spent_inr:,.2f} &nbsp;|&nbsp; <strong>Limit:</strong> ₹{limit_amount_inr:,.2f}</p>"
+            f"<p style='font-size:12px;color:#6b7280;'>You can opt out of budget alert emails anytime from Smart Budget Planner.</p>"
+            f"</div>"
+        )
+        mail.send(Message(subject=subject, recipients=[user.email], body=body, html=html))
+        return True
+    except Exception as exc:
+        logger.warning(f"Failed to send budget alert email to user {user.id}: {exc}")
+        return False
+
+
 def run_threshold_checks(user_id, category, year_month=None):
+    _ensure_budget_threshold_schema()
     if not year_month:
         import datetime
         year_month = datetime.datetime.now().strftime("%Y-%m")
@@ -5011,19 +5083,16 @@ def run_threshold_checks(user_id, category, year_month=None):
         Expense.date.like(f"{year_month}%")
     ).all()
 
-    total_spent = sum(e.amount for e in expenses)
-    pct = total_spent / limit.limit_amount
-
-    
-    total_spent = sum(convert_to_base(e.amount, e.currency) for e in expenses)
+    total_spent = sum(convert_to_base(ex.amount, ex.currency) for ex in expenses)
     limit_amount_inr = convert_to_base(limit.limit_amount, limit.currency)
-    pct = total_spent / limit_amount_inr if limit_amount_inr > 0 else 0.0
+    pct = (total_spent / limit_amount_inr) * 100.0 if limit_amount_inr > 0 else 0.0
 
-
+    import json
+    thresholds = sorted(limit.get_thresholds(), reverse=True)
+    user = db.session.get(User, user_id)
     triggered = []
-    for threshold in [100, 90, 80]:
-        target = threshold / 100.0
-        if pct >= target:
+    for threshold in thresholds:
+        if pct >= float(threshold):
             exists = BudgetAlert.query.filter_by(
                 user_id=user_id,
                 category=category,
@@ -5031,106 +5100,170 @@ def run_threshold_checks(user_id, category, year_month=None):
                 threshold=threshold
             ).first()
             if not exists:
-                alert = BudgetAlert(
+                db.session.add(BudgetAlert(
                     category=category,
                     year_month=year_month,
                     threshold=threshold,
                     currency=limit.currency,
                     user_id=user_id
-                )
-                db.session.add(alert)
+                ))
                 triggered.append(threshold)
                 print(f"\n[EMAIL ALERT] Budget Alert: {category} spending reached {threshold}%\n", file=sys.stderr)
 
-                # Add milestone notification
-                title = f"Budget Alert: {threshold}% Limit Crossed"
-                message = f"Your spending in category '{category}' has reached {threshold}% of your limit (₹{total_spent:,.2f} of ₹{limit_amount_inr:,.2f})."
-                notification = MilestoneNotification(
+                title = f"Budget Alert: {category} reached {threshold}% limit"
+                message = (
+                    f"Your spending in category '{category}' for {year_month} has reached {pct:.1f}% "
+                    f"(crossed {threshold}% threshold: ₹{total_spent:,.2f} of ₹{limit_amount_inr:,.2f})."
+                )
+                db.session.add(Notification(
+                    user_id=user_id,
+                    type="overspend",
+                    title=title,
+                    message=message,
+                    severity="high" if threshold >= 100 else "medium",
+                    category="budget",
+                    action_url="/budget",
+                    action_label="Review Budget",
+                    metadata_json=json.dumps({
+                        "category": category,
+                        "year_month": year_month,
+                        "threshold": threshold,
+                        "spent": round(total_spent, 2),
+                        "limit": round(limit_amount_inr, 2),
+                        "percentage": round(pct, 2),
+                    }),
+                ))
+                db.session.add(MilestoneNotification(
                     user_id=user_id,
                     title=title,
                     message=message,
                     category="budget",
                     ref_id=limit.id,
                     milestone_value=float(threshold)
-                )
-                db.session.add(notification)
+                ))
+                send_budget_alert_email(user, category, threshold, total_spent, limit_amount_inr, year_month)
     if triggered:
         db.session.commit()
     return triggered
+
 
 # ---------------- SMART BUDGET ALERTS ----------------
 @app.route("/budget/limits", methods=["GET", "POST"])
 @login_required
 def budget_limits():
+    _ensure_budget_threshold_schema()
     if request.method == "POST":
         try:
             data = request.json or {}
             if not isinstance(data, dict):
                 raise ValidationError("Request body must be a JSON object")
             category = validate_string(data.get("category"), "category")
-            limit_amount = validate_float(data.get("limit_amount"), "limit_amount", min_val=0.0)
-
+            limit_amount = validate_float(data.get("limit_amount"), "limit_amount", min_val=0.01)
             currency = validate_string(data.get("currency", "INR"), "currency")
 
+            raw_thresholds = data.get("thresholds")
+            cleaned_thresholds = None
+            if raw_thresholds is not None:
+                if not isinstance(raw_thresholds, list) or len(raw_thresholds) == 0:
+                    raise ValidationError("thresholds must be a non-empty list of percentage integers")
+                cleaned_thresholds = []
+                for t in raw_thresholds:
+                    try:
+                        val = int(t)
+                    except (TypeError, ValueError):
+                        raise ValidationError(f"Invalid threshold value: {t}")
+                    if val < 1 or val > 200:
+                        raise ValidationError("Thresholds must be between 1 and 200 percent")
+                    cleaned_thresholds.append(val)
 
             limit = BudgetLimit.query.filter_by(user_id=current_user.id, category=category).first()
             if limit:
                 limit.limit_amount = limit_amount
                 limit.currency = currency
+                if cleaned_thresholds is not None:
+                    limit.set_thresholds(cleaned_thresholds)
             else:
-                limit = BudgetLimit(user_id=current_user.id, category=category, limit_amount=limit_amount, currency=currency)
+                limit = BudgetLimit(
+                    user_id=current_user.id,
+                    category=category,
+                    limit_amount=limit_amount,
+                    currency=currency
+                )
+                limit.set_thresholds(cleaned_thresholds)
                 db.session.add(limit)
             db.session.commit()
-            return jsonify({"status": "success"})
-        except ValidationError as e:
-            raise e
-        except Exception as e:
-            return jsonify({"error": str(e)}), 400
-    else:
-        limits = BudgetLimit.query.filter_by(user_id=current_user.id).order_by(BudgetLimit.category).all()
-        return jsonify([l.to_dict() for l in limits])
+            run_threshold_checks(current_user.id, category)
+            return jsonify({"status": "success", "limit": limit.to_dict()})
+        except ValidationError as exc:
+            raise exc
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 400
+    limits = BudgetLimit.query.filter_by(user_id=current_user.id).order_by(BudgetLimit.category).all()
+    return jsonify([l.to_dict() for l in limits])
+
+
+@app.route("/api/budget/notification-preferences", methods=["GET", "POST"])
+@login_required
+def budget_notification_preferences():
+    if request.method == "GET":
+        return jsonify({
+            "email_notification": is_budget_email_enabled(current_user.id),
+            "in_app_notification": True,
+        })
+    data = request.json or {}
+    if not isinstance(data, dict) or "email_notification" not in data:
+        return jsonify({"error": "email_notification boolean is required"}), 400
+    pref = set_budget_email_enabled(current_user.id, bool(data["email_notification"]))
+    return jsonify({
+        "status": "success",
+        "email_notification": bool(pref.email_notification),
+        "in_app_notification": bool(pref.in_app_notification),
+    })
+
 
 @app.route("/budget/status", methods=["GET"])
 @login_required
 def budget_status():
+    _ensure_budget_threshold_schema()
     import datetime
     year_month = request.args.get("month", datetime.datetime.now().strftime("%Y-%m"))
     limits = BudgetLimit.query.filter_by(user_id=current_user.id).all()
+    limits_map = {l.category: l for l in limits}
 
-    limits_dict = {l.category: l.limit_amount for l in limits}
     expenses = Expense.query.filter(Expense.user_id == current_user.id, Expense.date.like(f"{year_month}%")).all()
-    spent_by_category = {}
-    for e in expenses:
-        spent_by_category[e.category] = spent_by_category.get(e.category, 0.0) + e.amount
-    status_list = []
-    all_categories = set(limits_dict.keys()) | set(spent_by_category.keys())
-
-    limits_map = {l.category: (l.limit_amount, l.currency) for l in limits}
-    
-    expenses = Expense.query.filter(Expense.user_id == current_user.id, Expense.date.like(f"{year_month}%")).all()
-    
     spent_by_category_inr = {}
-    for e in expenses:
-        spent_by_category_inr[e.category] = spent_by_category_inr.get(e.category, 0.0) + convert_to_base(e.amount, e.currency)
-        
+    for ex in expenses:
+        spent_by_category_inr[ex.category] = spent_by_category_inr.get(ex.category, 0.0) + convert_to_base(ex.amount, ex.currency)
+
+    alerts_for_month = BudgetAlert.query.filter_by(user_id=current_user.id, year_month=year_month).all()
+    triggered_by_cat = {}
+    for a in alerts_for_month:
+        triggered_by_cat.setdefault(a.category, set()).add(a.threshold)
+
     status_list = []
     all_categories = set(limits_map.keys()) | set(spent_by_category_inr.keys())
-    
     total_budgeted_inr = 0.0
     total_spent_inr = sum(spent_by_category_inr.values())
 
-
     for cat in sorted(all_categories):
-        lim_orig, lim_curr = limits_map.get(cat, (0.0, 'INR'))
+        lim_obj = limits_map.get(cat)
+        lim_orig = lim_obj.limit_amount if lim_obj else 0.0
+        lim_curr = lim_obj.currency if lim_obj else 'INR'
+        thresholds = lim_obj.get_thresholds() if lim_obj else [80, 100]
         lim_inr = convert_to_base(lim_orig, lim_curr)
         total_budgeted_inr += lim_inr
-        
+
         spent_inr = spent_by_category_inr.get(cat, 0.0)
         pct = (spent_inr / lim_inr * 100) if lim_inr > 0 else 0.0
         status_list.append({
+            "limit_id": lim_obj.id if lim_obj else None,
             "category": cat,
             "limit_amount": lim_orig,
             "currency": lim_curr,
+            "thresholds": thresholds,
+            "triggered_thresholds": sorted(triggered_by_cat.get(cat, set())),
             "spent": spent_inr,
             "percentage": round(pct, 2)
         })
@@ -5140,6 +5273,7 @@ def budget_status():
         "total_budgeted": total_budgeted_inr,
         "total_spent": total_spent_inr
     })
+
 
 @app.route("/budget/alerts", methods=["GET"])
 @login_required

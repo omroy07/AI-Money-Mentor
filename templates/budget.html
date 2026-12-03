@@ -1,8 +1,33 @@
 {% extends 'base.html' %} {% block title %}Smart Budget Planner{% endblock %} {%
 block content %}
 <div id="budget" class="page active">
-  <div class="page-title">
-    <i class="fa-solid fa-wallet"></i> Smart <span>Budget Planner</span>
+  <div class="page-title" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+    <div><i class="fa-solid fa-wallet"></i> Smart <span>Budget Planner</span></div>
+    <label
+      for="emailAlertToggle"
+      style="
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 14px;
+        border-radius: 99px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid var(--border);
+        font-size: 13px;
+        cursor: pointer;
+        margin: 0;
+      "
+    >
+      <input
+        type="checkbox"
+        id="emailAlertToggle"
+        checked
+        onchange="toggleBudgetEmailPreference(this.checked)"
+        style="width: auto; margin: 0; accent-color: var(--gold);"
+      />
+      <span>📧 Email Overspend Alerts</span>
+      <span id="emailPrefStatus" style="font-size: 11px; color: var(--green); font-weight: 600;">Enabled</span>
+    </label>
   </div>
 
   <div
@@ -25,14 +50,18 @@ block content %}
           <option value="Rent">Rent</option>
           <option value="Travel">Travel</option>
           <option value="Shopping">Shopping</option>
+          <option value="Utilities">Utilities</option>
+          <option value="Entertainment">Entertainment</option>
+          <option value="Healthcare">Healthcare</option>
           <option value="Other">Other</option>
         </select>
         <label for="limitAmt">Limit Amount & Currency</label>
-        <div style="display: flex; gap: 8px; margin-bottom: 16px">
+        <div style="display: flex; gap: 8px; margin-bottom: 14px">
           <input
             type="number"
             required
             min="1"
+            step="any"
             id="limitAmt"
             placeholder="e.g. 10000"
             style="flex: 2; margin-bottom: 0"
@@ -59,6 +88,32 @@ block content %}
             <option value="SGD">SGD ($)</option>
           </select>
         </div>
+
+        <label style="margin-bottom: 6px; display: block;">Alert Thresholds (%)</label>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px;">
+          <label style="display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 13px; cursor: pointer;">
+            <input type="checkbox" class="threshold-preset" value="80" checked style="width: auto; margin: 0; accent-color: var(--gold);" />
+            <span>80%</span>
+          </label>
+          <label style="display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 13px; cursor: pointer;">
+            <input type="checkbox" class="threshold-preset" value="90" style="width: auto; margin: 0; accent-color: var(--gold);" />
+            <span>90%</span>
+          </label>
+          <label style="display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 13px; cursor: pointer;">
+            <input type="checkbox" class="threshold-preset" value="100" checked style="width: auto; margin: 0; accent-color: var(--gold);" />
+            <span>100%</span>
+          </label>
+          <input
+            type="number"
+            id="customThreshold"
+            min="1"
+            max="200"
+            placeholder="Custom %"
+            aria-label="Custom alert threshold percentage"
+            style="width: 105px; margin-bottom: 0; padding: 6px 10px; font-size: 12px;"
+          />
+        </div>
+
         <button
           type="submit"
           id="limitBtn"
@@ -193,59 +248,131 @@ block content %}
       </div>
     </div>
 
-    <!-- TREND ANALYSIS CARD -->
+    <!-- INSIGHTS / TIPS CARD -->
     <div class="card">
-      <div class="card-title">Over-spending Recommendations</div>
+      <div class="card-title">Smart Budget Advice</div>
       <div
         id="budgetAdvice"
-        style="font-size: 13px; line-height: 1.6; color: var(--text)"
+        style="font-size: 13px; color: var(--muted); line-height: 1.6"
       >
-        Loading recommendations...
+        Loading budget recommendations...
       </div>
     </div>
   </div>
 </div>
-{% endblock %} {% block scripts %}
+
 <script>
-  // Set default month to current
   document.addEventListener('DOMContentLoaded', () => {
-    document.getElementById('budgetMonth').value = new Date()
-      .toISOString()
-      .slice(0, 7);
+    const today = new Date();
+    const ym =
+      today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0');
+    document.getElementById('budgetMonth').value = ym;
+
     loadBudgetStatus();
     loadAlertsFeed();
+    loadBudgetEmailPreference();
+
+    document
+      .getElementById('limitForm')
+      .addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const category = document.getElementById('limitCategory').value;
+        const limit_amount = parseFloat(
+          document.getElementById('limitAmt').value,
+        );
+        const currency = document.getElementById('limitCurrency').value;
+
+        const thresholdSet = new Set();
+        document.querySelectorAll('.threshold-preset:checked').forEach((cb) => {
+          thresholdSet.add(parseInt(cb.value, 10));
+        });
+        const customRaw = document.getElementById('customThreshold').value.trim();
+        if (customRaw !== '') {
+          const customVal = parseInt(customRaw, 10);
+          if (isNaN(customVal) || customVal < 1 || customVal > 200) {
+            alert('Custom threshold must be between 1% and 200%.');
+            return;
+          }
+          thresholdSet.add(customVal);
+        }
+        const thresholds = Array.from(thresholdSet).sort((a, b) => a - b);
+        if (thresholds.length === 0) {
+          alert('Please select or enter at least one alert threshold.');
+          return;
+        }
+
+        setLoading('limitBtn', true);
+        try {
+          const data = await apiFetch('/budget/limits', {
+            category,
+            limit_amount,
+            currency,
+            thresholds,
+          });
+          if (data.status === 'success') {
+            document.getElementById('limitAmt').value = '';
+            document.getElementById('limitCategory').value = '';
+            document.getElementById('customThreshold').value = '';
+            loadBudgetStatus();
+            loadAlertsFeed();
+          } else {
+            alert('Error: ' + data.error);
+          }
+        } catch (err) {
+          alert('Failed to reach server.');
+        }
+        setLoading('limitBtn', false);
+      });
   });
 
-  const limitForm = document.getElementById('limitForm');
-  if (limitForm) {
-    limitForm.addEventListener('submit', async function (e) {
-      e.preventDefault();
-      const category = document.getElementById('limitCategory').value;
-      const limit_amount = parseFloat(
-        document.getElementById('limitAmt').value,
-      );
-      const currency = document.getElementById('limitCurrency').value;
-
-      setLoading('limitBtn', true);
-      try {
-        const data = await apiFetch('/budget/limits', {
-          category,
-          limit_amount,
-          currency,
-        });
-        if (data.status === 'success') {
-          document.getElementById('limitAmt').value = '';
-          document.getElementById('limitCategory').value = '';
-          loadBudgetStatus();
-          loadAlertsFeed();
-        } else {
-          alert('Error: ' + data.error);
-        }
-      } catch (err) {
-        alert('Failed to reach server.');
+  async function loadBudgetEmailPreference() {
+    try {
+      const res = await fetch('/api/budget/notification-preferences');
+      const data = await res.json();
+      const enabled = Boolean(data.email_notification);
+      const toggle = document.getElementById('emailAlertToggle');
+      const statusEl = document.getElementById('emailPrefStatus');
+      if (toggle) toggle.checked = enabled;
+      if (statusEl) {
+        statusEl.textContent = enabled ? 'Enabled' : 'Opted Out';
+        statusEl.style.color = enabled ? 'var(--green)' : 'var(--muted)';
       }
-      setLoading('limitBtn', false);
-    });
+    } catch (err) {
+      console.error('Failed to load email preferences:', err);
+    }
+  }
+
+  async function toggleBudgetEmailPreference(enabled) {
+    const statusEl = document.getElementById('emailPrefStatus');
+    try {
+      const data = await apiFetch('/api/budget/notification-preferences', {
+        email_notification: Boolean(enabled),
+      });
+      if (data.status === 'success') {
+        if (statusEl) {
+          statusEl.textContent = data.email_notification ? 'Enabled' : 'Opted Out';
+          statusEl.style.color = data.email_notification ? 'var(--green)' : 'var(--muted)';
+        }
+      }
+    } catch (err) {
+      console.error('Failed to update email preference:', err);
+    }
+  }
+
+  async function deleteBudgetLimit(limitId, category) {
+    if (!limitId) return;
+    try {
+      const res = await fetch(`/budget/limits/${limitId}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.status === 'success') {
+        loadBudgetStatus();
+        loadAlertsFeed();
+      } else {
+        alert('Error: ' + (data.error || 'Could not remove limit'));
+      }
+    } catch (err) {
+      alert('Failed to delete budget limit.');
+    }
   }
 
   async function loadBudgetStatus() {
@@ -284,14 +411,15 @@ block content %}
 
       data.categories.forEach((item) => {
         const pct = item.percentage;
-        const overBudget = pct > 100;
+        const thresholds = item.thresholds || [80, 100];
+        const triggered = new Set(item.triggered_thresholds || []);
+        const minThreshold = thresholds.length ? Math.min(...thresholds) : 80;
+        const overBudget = pct >= 100;
         const barColor = overBudget
           ? 'var(--red)'
-          : pct >= 90
-            ? 'var(--red)'
-            : pct >= 80
-              ? 'var(--gold)'
-              : 'var(--green)';
+          : pct >= minThreshold
+            ? 'var(--gold)'
+            : 'var(--green)';
         const pctText = item.limit_amount > 0 ? `${pct}% used` : 'No limit set';
 
         const curr = item.currency || 'INR';
@@ -301,23 +429,40 @@ block content %}
             ? `₹${fmtNum(item.limit_amount)}`
             : `${sym}${fmtNum(item.limit_amount)} (${curr})`;
 
-        if (pct >= 80) {
+        if (item.limit_amount > 0 && pct >= minThreshold) {
           warnings.push(
             `<strong>${esc(item.category)}</strong>: Spent ₹${fmtNum(item.spent)} / ${limitDisplay} (${pct}%)`,
           );
         }
 
+        const thresholdBadges = item.limit_amount > 0
+          ? thresholds.map((t) => {
+              const isFired = triggered.has(t);
+              const badgeColor = isFired ? 'var(--red)' : 'var(--muted)';
+              const badgeBg = isFired ? 'rgba(224, 82, 82, 0.14)' : 'rgba(255, 255, 255, 0.05)';
+              return `<span style="font-size:10px; padding:2px 6px; border-radius:99px; background:${badgeBg}; color:${badgeColor}; border:1px solid var(--border);">${t}%${isFired ? ' ✓' : ''}</span>`;
+            }).join(' ')
+          : '';
+
+        const deleteBtn = item.limit_id
+          ? `<button type="button" onclick="deleteBudgetLimit(${item.limit_id}, '${esc(item.category)}')" title="Remove budget limit" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:12px; padding:0 4px;">✕</button>`
+          : '';
+
         container.innerHTML += `
           <div style="background: rgba(255, 255, 255, 0.02); padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px;">
-            <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; font-weight:600;">
+            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: 6px; font-weight:600;">
               <span>${esc(item.category)}</span>
-              <span style="color: ${barColor}">${pctText}</span>
+              <span style="display:flex; align-items:center; gap:6px;">
+                <span style="color: ${barColor}">${pctText}</span>
+                ${deleteBtn}
+              </span>
             </div>
-            <div style="background: rgba(255, 255, 255, 0.06); border-radius: 99px; height: 8px; overflow: hidden; margin-bottom: 4px;">
+            <div style="background: rgba(255, 255, 255, 0.06); border-radius: 99px; height: 8px; overflow: hidden; margin-bottom: 6px;">
               <div style="width: ${Math.min(pct, 100)}%; height: 100%; background: ${barColor}; border-radius: 99px; transition: width 0.4s;"></div>
             </div>
-            <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-family: monospace;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--muted); font-family: monospace;">
               <span>Spent: ₹${fmtNum(item.spent)}</span>
+              <span style="display:flex; align-items:center; gap:4px;">${thresholdBadges}</span>
               <span>Limit: ${limitDisplay}</span>
             </div>
           </div>
@@ -333,9 +478,9 @@ block content %}
             ${warnings.join('<br/>')}
           </div>
           💡 <strong>Suggestions:</strong><br/>
-          - You are approaching or have crossed category thresholds. Consider freezing non-essential transactions in high-spending categories.<br/>
-          - Review any recurring payments to ensure they are intended and active.<br/>
-          - Optimize tax regime choices and direct any extra savings to ELSS/mutual funds immediately to lock in wealth.
+- You are approaching or have crossed category thresholds. Consider freezing non-essential transactions in high-spending categories.<br/>
+- Review any recurring payments to ensure they are intended and active.<br/>
+- Optimize tax regime choices and direct any extra savings to ELSS/mutual funds immediately to lock in wealth.
         `;
       } else {
         adviceDiv.innerHTML = `
@@ -343,9 +488,9 @@ block content %}
             👍 <strong>Budget Healthy:</strong> All categories are below critical thresholds!
           </div>
           💡 <strong>Suggestions:</strong><br/>
-          - Maintain your current spending plan.<br/>
-          - Consider allocating leftover funds to emergency savings or debt reduction.<br/>
-          - You can configure category limits for other departments to enforce comprehensive planning.
+- Maintain your current spending plan.<br/>
+- Consider allocating leftover funds to emergency savings or debt reduction.<br/>
+- You can configure category limits for other departments to enforce comprehensive planning.
         `;
       }
     } catch (err) {
