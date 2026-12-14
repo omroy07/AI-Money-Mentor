@@ -19,7 +19,7 @@ pyotp==2.10.0
 qrcode==8.2
 webauthn==3.0.0
 # Voice Assistant Dependencies
-SpeechRecognition==3.17.0
+SpeechRecognition==3.18.0
 pyaudio==0.2.14
 pyttsx3==2.99
 gTTS==2.5.4
